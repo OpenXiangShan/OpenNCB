@@ -1,7 +1,7 @@
 package cc.xiangshan.openncb.logical
 
 import chisel3._
-import chisel3.util.OHToUInt
+import chisel3.util.{OHToUInt, UIntToOH}
 import org.chipsalliance.cde.config.Parameters
 import org.chipsalliance.cde.config.Field
 import cc.xiangshan.openncb.WithNCBParameters
@@ -203,9 +203,26 @@ class NCBUpstreamTXDAT(val uLinkActiveManager       : CHILinkActiveManagerTX,
 
     // transaction operand update
     io.queue.operandWrite.strb          := logicSelectedGo
-    io.queue.operandWrite.bits.Critical := VecInit(
-        io.queue.operandRead.bits.Critical.asUInt.rotateLeft(1).asBools
-    )
+    io.queue.operandWrite.bits.Critical := {
+        val current = io.queue.operandRead.bits.Critical
+        if (paramMaxBeatCount == 4) {
+            val start = UIntToOH(io.queue.operandRead.bits.Addr(5, 4), 4)
+            val wrapTwoPacket =
+                io.queue.operandRead.bits.Count === 1.U &&
+                current.asUInt === start &&
+                io.queue.operandRead.bits.Addr(4)
+
+            // A 32-byte CHI-128 request wraps within its aligned pair.
+            // At its only update Count is 1 and Critical still equals
+            // the request's starting chunk. A 64-byte request reaches
+            // Count 1 at start+2, so it continues four-packet rotation.
+            VecInit(Mux(wrapTwoPacket,
+                current.asUInt.rotateRight(1),
+                current.asUInt.rotateLeft(1)).asBools)
+        } else {
+            VecInit(current.asUInt.rotateLeft(1).asBools)
+        }
+    }
     io.queue.operandWrite.bits.Count    :=
         io.queue.operandRead.bits.Count - 1.U
 
