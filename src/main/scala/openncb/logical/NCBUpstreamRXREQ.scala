@@ -1157,7 +1157,7 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
         debug.MisalignedAroundDevice := false.B
     else {
         debug.MisalignedAroundDevice := XZBarrier(regRXREQ.flitv, {
-            MuxCase(false.B, Seq(
+            CHIFieldMemAttr.Device.is(regRXREQ) && MuxCase(false.B, Seq(
                 CHIFieldSize.Size1B .is(regRXREQ)   -> false.B,
                 CHIFieldSize.Size2B .is(regRXREQ)   -> regRXREQ.flit.Addr.get(0, 0).orR,
                 CHIFieldSize.Size4B .is(regRXREQ)   -> regRXREQ.flit.Addr.get(1, 0).orR,
