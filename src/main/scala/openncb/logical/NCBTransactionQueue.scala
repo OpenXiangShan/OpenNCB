@@ -1,7 +1,7 @@
 package cc.xiangshan.openncb.logical
 
 import chisel3._
-import chisel3.util.log2Up
+import chisel3.util.{log2Up, OHToUInt, UIntToOH}
 import org.chipsalliance.cde.config.Parameters
 import org.chipsalliance.cde.config.Field
 import cc.xiangshan.openncb.WithNCBParameters
@@ -26,6 +26,24 @@ object NCBTransactionQueue {
     )
 
     case object PublicParametersKey extends Field[PublicParameters]
+
+    def nextAxiCritical(current: Vec[Bool], addr: UInt, len: UInt, burst: UInt): Vec[Bool] = {
+        if (current.length == 1) {
+            current
+        } else {
+            val indexWidth = log2Up(current.length)
+            val length = len(indexWidth - 1, 0)
+            val start = addr(5, 6 - indexWidth)
+            val first = start & ~length
+            val last = first | length
+            val wrap = burst === AXI4FieldAxBURST.WRAP.U &&
+                OHToUInt(current) === last
+
+            VecInit(Mux(wrap,
+                UIntToOH(first, current.length),
+                current.asUInt.rotateLeft(1)).asBools)
+        }
+    }
 }
 
 class NCBTransactionQueue(implicit val p: Parameters)
