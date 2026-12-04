@@ -875,6 +875,35 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
         }
     }
 
+    if (!paramNCB.axiBurstAlwaysIncr) {
+        val reqAddr = regRXREQ.flit.Addr.get
+        val reqSize = regRXREQ.flit.Size.get
+        val axiBeatSizeLog2 = log2Up(paramAXI4.dataWidth / 8)
+        val multiBeat = reqSize > axiBeatSizeLog2.U
+        val unalignedToBeat = if (axiBeatSizeLog2 == 0) {
+            false.B
+        } else {
+            reqAddr(axiBeatSizeLog2 - 1, 0).orR
+        }
+        val alignedToReqSize = MuxLookup(reqSize, reqAddr)(Seq(
+            CHIFieldSize.Size1B .U -> reqAddr,
+            CHIFieldSize.Size2B .U -> Cat(reqAddr >> 1, 0.U(1.W)),
+            CHIFieldSize.Size4B .U -> Cat(reqAddr >> 2, 0.U(2.W)),
+            CHIFieldSize.Size8B .U -> Cat(reqAddr >> 3, 0.U(3.W)),
+            CHIFieldSize.Size16B.U -> Cat(reqAddr >> 4, 0.U(4.W)),
+            CHIFieldSize.Size32B.U -> Cat(reqAddr >> 5, 0.U(5.W)),
+            CHIFieldSize.Size64B.U -> Cat(reqAddr >> 6, 0.U(6.W))
+        ))
+
+        when (multiBeat && unalignedToBeat) {
+            // AXI WRAP requires beat alignment. Use the CHI Size-aligned
+            // container and linear AXI beats; CHI packet order is handled
+            // independently from the original request address.
+            io.queueAllocate.bits.operand.axi.Addr  := alignedToReqSize
+            io.queueAllocate.bits.operand.axi.Burst := AXI4FieldAxBURST.INCR.U
+        }
+    }
+
     io.queueAllocate.bits.operand.axi.Device    := {
         if (paramNCB.acceptMemAttrDevice)
             CHIFieldMemAttr.Device.is(regRXREQ)
