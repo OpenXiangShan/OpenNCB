@@ -173,8 +173,11 @@ class NCBDownstreamW(val uTransactionQueue      : NCBTransactionQueue,
 
     // task operand update
     io.queue.operandWrite.strb          := logicTaskPoNRNotLast
-    io.queue.operandWrite.bits.Critical := VecInit(
-        io.queue.operandRead.bits.Critical.asUInt.rotateLeft(1).asBools
+    io.queue.operandWrite.bits.Critical := NCBTransactionQueue.nextAxiCritical(
+        io.queue.operandRead.bits.Critical,
+        io.queue.operandRead.bits.Addr,
+        io.queue.operandRead.bits.Len,
+        io.queue.operandRead.bits.Burst
     )
     io.queue.operandWrite.bits.Count    :=
         io.queue.operandRead.bits.Count - 1.U

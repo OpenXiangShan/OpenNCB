@@ -150,8 +150,11 @@ class NCBDownstreamR(val uTransactionQueue      : NCBTransactionQueue,
 
     // axi operand update
     io.queue.operandAXIWrite.strb           := ValidMux(logicValidNotLast, logicRIdOH)
-    io.queue.operandAXIWrite.bits.Critical  := VecInit(
-        io.queue.operandRead.bits.Critical.asUInt.rotateLeft(1).asBools
+    io.queue.operandAXIWrite.bits.Critical  := NCBTransactionQueue.nextAxiCritical(
+        io.queue.operandRead.bits.Critical,
+        io.queue.operandRead.bits.Addr,
+        io.queue.operandRead.bits.Len,
+        io.queue.operandRead.bits.Burst
     )
     io.queue.operandAXIWrite.bits.Count     :=
         io.queue.operandRead.bits.Count - 1.U
