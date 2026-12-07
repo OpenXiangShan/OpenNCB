@@ -904,6 +904,8 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
         }
     }
 
+    io.queueAllocate.bits.operand.axi.NS        := regRXREQ.flit.NS.get
+
     io.queueAllocate.bits.operand.axi.Device    := {
         if (paramNCB.acceptMemAttrDevice)
             CHIFieldMemAttr.Device.is(regRXREQ)

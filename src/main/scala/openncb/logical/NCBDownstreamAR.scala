@@ -143,7 +143,8 @@ class NCBDownstreamAR(val uTransactionAgeMatrix : NCBTransactionAgeMatrix,
                 0.U(1.W)
         }
     )
-    wireSpillAR.bits.prot   := "b010".U
+    // Preserve CHI security: 0 = Secure, 1 = Non-secure.
+    wireSpillAR.bits.prot   := Cat(0.U(1.W), io.queue.operandRead.bits.NS, 0.U(1.W))
     wireSpillAR.bits.qos    := {
         if (paramNCB.axiConstantARQoS)
             paramNCB.axiConstantARQoSValue.U

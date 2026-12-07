@@ -143,7 +143,8 @@ class NCBDownstreamAW(val uTransactionAgeMatrix : NCBTransactionAgeMatrix,
                 0.U(1.W)
         }
     )
-    wireSpillAW.bits.prot   := "b010".U
+    // Preserve CHI security: 0 = Secure, 1 = Non-secure.
+    wireSpillAW.bits.prot   := Cat(0.U(1.W), io.queue.operandRead.bits.NS, 0.U(1.W))
     wireSpillAW.bits.qos    := {
         if (paramNCB.axiConstantAWQoS)
             paramNCB.axiConstantAWQoSValue.U

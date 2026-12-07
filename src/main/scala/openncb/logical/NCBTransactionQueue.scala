@@ -186,6 +186,7 @@ class NCBTransactionQueue(implicit val p: Parameters)
         val Size            = UInt(AXI4FieldAxSIZE.width.W)
         val Len             = UInt(8.W)
         val Device          = Bool()
+        val NS              = UInt(1.W)
         //
         val Critical        = Vec(paramDownstreamMaxBeatCount, Bool())
         val Count           = UInt(paramDownstreamMaxBeatCountWidth.W)
