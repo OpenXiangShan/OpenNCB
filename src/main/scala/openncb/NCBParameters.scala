@@ -333,11 +333,10 @@ case class NCBParameters (
     * 
     * * By default, {@code axiAWBufferable} is set to {@value false}.
     * 
-    * * When {@code axiAWBufferable} was set to {@value true}, on the AXI4 write channel
-    *   side, the output value of 'AWCACHE' was always tied to {@value 0b0011}, indicating
-    *   Normal Non-cacheable Bufferable Memory.
-    *   Otherwise, the 'AWCACHE' was tied to {@value 0b0010}, indicating
-    *   Normal Non-cacheable Non-bufferable Memory.
+    * * For Normal writes, or when {@code axiStripDevice} was set to {@value true},
+    *   this selects between {@value 0b0011} and {@value 0b0010}.
+    *   For Device writes with {@code axiStripDevice} disabled, this selects between
+    *   {@value 0b0001} and {@value 0b0000}.
     */
     axiAWBufferable             : Boolean               = false,
 
@@ -422,13 +421,25 @@ case class NCBParameters (
     * 
     * * By default, {@code axiARBufferable} is set to {@value false}.
     * 
-    * * When {@code axiARBufferable} was set to {@value true}, on the AXI4 read channel
-    *   side, the output value of 'ARCACHE' was always tied to {@value 0b0011}, indicating
-    *   Normal Non-cacheable Bufferable Memory.
-    *   Otherwise, the 'ARCACHE' was tied to {@value 0b0010}, indicating
-    *   Normal Non-cacheable Non-bufferable Memory.
+    * * For Normal reads, or when {@code axiStripDevice} was set to {@value true},
+    *   this selects between {@value 0b0011} and {@value 0b0010}.
+    *   For Device reads with {@code axiStripDevice} disabled, this selects between
+    *   {@value 0b0001} and {@value 0b0000}.
     */
-    axiARBufferable             : Boolean               = false
+    axiARBufferable             : Boolean               = false,
+
+    /*
+    * axiStripDevice: Configure whether the Device memory attribute is stripped
+    *                 from AXI ARCACHE and AWCACHE.
+    *
+    * * By default, {@code axiStripDevice} is set to {@value false}, preserving
+    *   Device as Non-modifiable on both AXI address channels.
+    *
+    * * When set to {@value true}, Device requests are emitted as Normal
+    *   Non-cacheable transactions. This is permitted only when the downstream
+    *   memory is known to be Normal and this conversion is intentional.
+    */
+    axiStripDevice              : Boolean               = false
 ) {
 
     if (acceptOrderEndpoint)

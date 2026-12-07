@@ -130,7 +130,7 @@ class NCBDownstreamAR(val uTransactionAgeMatrix : NCBTransactionAgeMatrix,
     wireSpillAR.bits.cache  := Cat(
         0.U(2.W), {
             // Modifiable
-            if (paramNCB.acceptMemAttrDevice) {
+            if (paramNCB.acceptMemAttrDevice && !paramNCB.axiStripDevice) {
                 Mux(io.queue.operandRead.bits.Device, 0.U, 1.U)
             } else {
                 1.U
