@@ -65,9 +65,6 @@ class NCB200(implicit val p: Parameters)
     // Module: Transaction Data Payload
     val uTransactionPayload     = Module(new NCBTransactionPayload)
 
-    // TXSACTIVE
-    io.chi.txsactive    := !uTransactionFreeList.io.empty
-
     /*
     * Upstream CHI Channel Subordinates
     */
@@ -91,6 +88,14 @@ class NCB200(implicit val p: Parameters)
                                    uTransactionAgeMatrix,
                                    uTransactionQueue,
                                    uTransactionPayload)
+
+    // Queue ownership ends before the two-stage response pipelines drain.
+    // Keep protocol activity asserted through the last externally visible flit.
+    io.chi.txsactive    := !uTransactionFreeList.io.empty ||
+                           uTXRSP.io.txrsp.flitpend ||
+                           uTXRSP.io.txrsp.flitv    ||
+                           uTXDAT.io.txdat.flitpend ||
+                           uTXDAT.io.txdat.flitv
 
     io.chi.rxreq <> uRXREQ.io.rxreq
     io.chi.rxdat <> uRXDAT.io.rxdat
