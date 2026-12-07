@@ -1,7 +1,7 @@
 package cc.xiangshan.openncb.logical
 
 import chisel3._
-import chisel3.util.OHToUInt
+import chisel3.util.{Cat, OHToUInt}
 import org.chipsalliance.cde.config.Parameters
 import org.chipsalliance.cde.config.Field
 import cc.xiangshan.openncb.WithNCBParameters
@@ -127,12 +127,22 @@ class NCBDownstreamAW(val uTransactionAgeMatrix : NCBTransactionAgeMatrix,
     wireSpillAW.bits.size   := io.queue.operandRead.bits.Size
     wireSpillAW.bits.burst  := io.queue.operandRead.bits.Burst
     wireSpillAW.bits.lock   := 0.U
-    wireSpillAW.bits.cache  := {
-        if (paramNCB.axiAWBufferable)
-            "b0011".U
-        else
-            "b0010".U
-    }
+    wireSpillAW.bits.cache  := Cat(
+        0.U(2.W), {
+            // Modifiable
+            if (paramNCB.acceptMemAttrDevice && !paramNCB.axiStripDevice) {
+                Mux(io.queue.operandRead.bits.Device, 0.U, 1.U)
+            } else {
+                1.U
+            }
+        }, {
+            // Bufferable
+            if (paramNCB.axiAWBufferable)
+                1.U(1.W)
+            else
+                0.U(1.W)
+        }
+    )
     wireSpillAW.bits.prot   := "b010".U
     wireSpillAW.bits.qos    := {
         if (paramNCB.axiConstantAWQoS)
