@@ -7,11 +7,12 @@ case class AXI4Parameters (
     
     /*
     * idWidth: Width of AXI4 channel IDs.
-    *          This is applied to the width of 'AWID' and 'BID'.
-    * 
-    * * Recommended to set to a width that able to hold configured NCB-Transaction-ID
-    *   (actually the configured number of outstanding CHI transactions)
-    *   if the ID of AXI4 channel was not set to a constant value.  
+    *          This is applied to the width of AWID/BID and ARID/RID.
+    *
+    * * For each channel whose ID is not constant, idWidth must be at least
+    *   NCB's outstandingIndexWidth so every live internal transaction index
+    *   has a distinct external ID. Constant-ID channels use their ordered
+    *   response-index FIFOs and do not require this width relationship.
     */
     idWidth         : Int   = 4,
 
