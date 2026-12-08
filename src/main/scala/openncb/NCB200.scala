@@ -40,6 +40,22 @@ class NCB200(implicit val p: Parameters)
         s"'axiConstantAWID' is false: axi.idWidth = ${paramAXI4.idWidth}, " +
         s"outstandingIndexWidth = ${paramNCB.outstandingIndexWidth}")
 
+    val axiIdValueLimit = BigInt(1) << paramAXI4.idWidth
+
+    require(!paramNCB.axiConstantARID ||
+            (paramNCB.axiConstantARIDValue >= 0 &&
+             BigInt(paramNCB.axiConstantARIDValue) < axiIdValueLimit),
+        s"The 'axiConstantARIDValue' must be in the range [0, ${axiIdValueLimit - 1}] " +
+        s"when 'axiConstantARID' is true: axiConstantARIDValue = " +
+        s"${paramNCB.axiConstantARIDValue}, axi.idWidth = ${paramAXI4.idWidth}")
+
+    require(!paramNCB.axiConstantAWID ||
+            (paramNCB.axiConstantAWIDValue >= 0 &&
+             BigInt(paramNCB.axiConstantAWIDValue) < axiIdValueLimit),
+        s"The 'axiConstantAWIDValue' must be in the range [0, ${axiIdValueLimit - 1}] " +
+        s"when 'axiConstantAWID' is true: axiConstantAWIDValue = " +
+        s"${paramNCB.axiConstantAWIDValue}, axi.idWidth = ${paramAXI4.idWidth}")
+
 
     // Module: LinkActive RX Manager
     val uLinkActiveRX   = Module(new CHILinkActiveManagerRX)
