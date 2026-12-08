@@ -294,6 +294,7 @@ case class NCBParameters (
     *                       when {@code axiConstantAWID} set to {@value true}.
     * *  When {@code axiConstantAWID} is set to {@value true}, on the AXI4 write channel
     *    side, the output value of 'AWID' is always tied to {@code axiConstantAWIDValue}.
+    *    The value must be representable in axi.idWidth bits.
     */
     axiConstantAWIDValue        : Int                   = 0,
 
@@ -382,6 +383,7 @@ case class NCBParameters (
     *                       when {@code axiConstantARID} set to {@value true}.
     * *  When {@code axiConstantARID} is set to {@value true}, on the AXI4 read channel
     *    side, the output value of 'ARID' is always tied to {@code axiConstantARIDValue}.
+    *    The value must be representable in axi.idWidth bits.
     */
     axiConstantARIDValue        : Int                   = 0,
 
