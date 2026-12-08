@@ -28,6 +28,18 @@ class NCB200(implicit val p: Parameters)
         val axi                 = AXI4InterfaceMaster()
     })
 
+    require(paramNCB.axiConstantARID ||
+            paramAXI4.idWidth >= paramNCB.outstandingIndexWidth,
+        s"The 'axi.idWidth' must be at least 'outstandingIndexWidth' when " +
+        s"'axiConstantARID' is false: axi.idWidth = ${paramAXI4.idWidth}, " +
+        s"outstandingIndexWidth = ${paramNCB.outstandingIndexWidth}")
+
+    require(paramNCB.axiConstantAWID ||
+            paramAXI4.idWidth >= paramNCB.outstandingIndexWidth,
+        s"The 'axi.idWidth' must be at least 'outstandingIndexWidth' when " +
+        s"'axiConstantAWID' is false: axi.idWidth = ${paramAXI4.idWidth}, " +
+        s"outstandingIndexWidth = ${paramNCB.outstandingIndexWidth}")
+
 
     // Module: LinkActive RX Manager
     val uLinkActiveRX   = Module(new CHILinkActiveManagerRX)
