@@ -318,6 +318,7 @@ case class NCBParameters (
     * 
     * * When {@code axiConstantAWQoS} was set to {@value true}, on the AXI4 write channel
     *   side, the output value of 'AWQOS' was always tied to {@code axiConstantAWQoSValue}.
+    *   The value must be in the range [0, 15] when constant QoS is enabled.
     */
     axiConstantAWQoSValue       : Int                   = 0,
 
@@ -325,6 +326,7 @@ case class NCBParameters (
     * axiAWRegionValue: Configure the REGION field value of AXI AW channel.
     * 
     * * By default, {@code axiAWRegionValue} is set to {@value 0}.
+    *   The value must be in the range [0, 15].
     */
     axiAWRegionValue            : Int                   = 0,
 
@@ -407,6 +409,7 @@ case class NCBParameters (
     * 
     * * When {@code axiConstantARQoS} was set to {@value true}, on the AXI4 read channel
     *   side, the output value of 'ARQOS' was always tied to {@code axiConstantARQoSValue}.
+    *   The value must be in the range [0, 15] when constant QoS is enabled.
     */
     axiConstantARQoSValue       : Int                   = 0,
 
@@ -414,6 +417,7 @@ case class NCBParameters (
     * axiARRegionValue: Configure the REGION field value of AXI AR channel.
     * 
     * * By default, {@code axiARRegionValue} is set to {@value 0}.
+    *   The value must be in the range [0, 15].
     */
     axiARRegionValue            : Int                   = 0,
 

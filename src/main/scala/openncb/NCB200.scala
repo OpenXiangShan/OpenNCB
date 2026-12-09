@@ -56,6 +56,28 @@ class NCB200(implicit val p: Parameters)
         s"when 'axiConstantAWID' is true: axiConstantAWIDValue = " +
         s"${paramNCB.axiConstantAWIDValue}, axi.idWidth = ${paramAXI4.idWidth}")
 
+    require(!paramNCB.axiConstantAWQoS ||
+            (paramNCB.axiConstantAWQoSValue >= 0 &&
+             paramNCB.axiConstantAWQoSValue <= 15),
+        s"The 'axiConstantAWQoSValue' must be in the range [0, 15] " +
+        s"when 'axiConstantAWQoS' is true: axiConstantAWQoSValue = " +
+        s"${paramNCB.axiConstantAWQoSValue}")
+
+    require(paramNCB.axiAWRegionValue >= 0 && paramNCB.axiAWRegionValue <= 15,
+        s"The 'axiAWRegionValue' must be in the range [0, 15]: " +
+        s"axiAWRegionValue = ${paramNCB.axiAWRegionValue}")
+
+    require(!paramNCB.axiConstantARQoS ||
+            (paramNCB.axiConstantARQoSValue >= 0 &&
+             paramNCB.axiConstantARQoSValue <= 15),
+        s"The 'axiConstantARQoSValue' must be in the range [0, 15] " +
+        s"when 'axiConstantARQoS' is true: axiConstantARQoSValue = " +
+        s"${paramNCB.axiConstantARQoSValue}")
+
+    require(paramNCB.axiARRegionValue >= 0 && paramNCB.axiARRegionValue <= 15,
+        s"The 'axiARRegionValue' must be in the range [0, 15]: " +
+        s"axiARRegionValue = ${paramNCB.axiARRegionValue}")
+
 
     // Module: LinkActive RX Manager
     val uLinkActiveRX   = Module(new CHILinkActiveManagerRX)
