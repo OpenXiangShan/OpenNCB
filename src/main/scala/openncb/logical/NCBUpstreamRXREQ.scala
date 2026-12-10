@@ -260,19 +260,22 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
     uLinkCredit.io.linkState    := io.linkState
     io.linkCreditEmpty          := uLinkCredit.io.linkCreditEmpty
 
-    // on Transaction Queue entry free
+    // on Transaction Queue entry free or RXREQ Link Credit return
     uLinkCredit.io.linkCreditProvide := {
 
         val regFreePopCount     = RegInit(
             init = paramNCB.outstandingDepth.U(log2Up(paramNCB.outstandingDepth + 1).W))
         
         val logicFreePopCount   = PopCount(io.queueFree.strb)
+        val logicCreditReturnCount  = Mux(uLinkCredit.io.monitorCreditReturn, 1.U, 0.U)
         val logicFreeCredit     = regFreePopCount =/= 0.U && uLinkCredit.io.linkCreditReady && 
                                                              !uLinkCredit.io.monitorCreditFull
 
-        regFreePopCount := regFreePopCount + logicFreePopCount - Mux(logicFreeCredit, 1.U, 0.U)
+        regFreePopCount := regFreePopCount + logicFreePopCount + logicCreditReturnCount -
+            Mux(logicFreeCredit, 1.U, 0.U)
 
-        assert(regFreePopCount + logicFreePopCount <= paramNCB.outstandingDepth.U,
+        assert(regFreePopCount + logicFreePopCount + logicCreditReturnCount <=
+               paramNCB.outstandingDepth.U,
             "NCB Internal Error: transaction queue free strobe overflow");
 
         logicFreeCredit
