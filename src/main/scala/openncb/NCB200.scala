@@ -28,6 +28,11 @@ class NCB200(implicit val p: Parameters)
         val axi                 = AXI4InterfaceMaster()
     })
 
+    require(paramNCB.outstandingIndexWidth <= paramCHI.rspDBIDWidth,
+        s"The 'outstandingIndexWidth' exceeds the CHI DBID width: " +
+        s"outstandingIndexWidth = ${paramNCB.outstandingIndexWidth}, " +
+        s"chi.rspDBIDWidth = ${paramCHI.rspDBIDWidth}")
+
     require(paramNCB.axiConstantARID ||
             paramAXI4.idWidth >= paramNCB.outstandingIndexWidth,
         s"The 'axi.idWidth' must be at least 'outstandingIndexWidth' when " +

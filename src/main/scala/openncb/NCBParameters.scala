@@ -85,11 +85,13 @@ case class NCBParameters (
     /* 
     * outstandingDepth: Configure the outstanding depth of CHI transactions of NCB.
     * 
-    * * By default, {@code outstandingDepth} is set to the maximum value, 
-    *   which is {@value 15}.
+    * * By default, {@code outstandingDepth} is set to {@value 15}.
     * 
-    * * The legal value for {@code outstandingDepth} was 1 to 15, determined by the
-    *   AMBA CHI specification. The outstanding status are controlled by CHI Link Credit.
+    * * The implementation-supported range is 1 to 64. This transaction queue capacity
+    *   is independent of the AMBA CHI Link Credit limit of 15 per channel.
+    *
+    * * When constant AXI IDs are disabled, {@code axi.idWidth} must be at least
+    *   {@code outstandingIndexWidth}.
     */
     outstandingDepth            : Int                   = 15,
 
@@ -447,6 +449,10 @@ case class NCBParameters (
     */
     axiStripDevice              : Boolean               = false
 ) {
+
+    require(outstandingDepth >= 1 && outstandingDepth <= 64,
+        s"The 'outstandingDepth' must be in the range [1, 64]: " +
+        s"outstandingDepth = ${outstandingDepth}")
 
     if (acceptOrderEndpoint)
         require(readReceiptAfterAcception,
