@@ -83,7 +83,6 @@ class NCB200(implicit val p: Parameters)
     val uLinkActiveRX   = Module(new CHILinkActiveManagerRX)
 
     uLinkActiveRX.io.goRunReady     := true.B
-    uLinkActiveRX.io.goStopReady    := true.B
 
     uLinkActiveRX.io.linkactiveReq  := io.chi.rxlinkactivereq
     io.chi.rxlinkactiveack          := uLinkActiveRX.io.linkactiveAck
@@ -129,6 +128,9 @@ class NCB200(implicit val p: Parameters)
     val uRXDAT  = NCBUpstreamRXDAT(uLinkActiveRX,
                                    uTransactionQueue,
                                    uTransactionPayload)
+
+    // RXLINKACTIVEACK must remain asserted until both channels stop granting credits and drain them.
+    uLinkActiveRX.io.goStopReady  := uRXREQ.io.linkCreditEmpty && uRXDAT.io.linkCreditEmpty
 
     val uTXRSP  = NCBUpstreamTXRSP(uLinkActiveTX,
                                    uTransactionAgeMatrix,

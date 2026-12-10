@@ -71,12 +71,12 @@ class CHILinkCreditManagerRX(val paramMaxCount          : Int       = CHI_MAX_RE
     *                                         accepted when 'linkCreditReady' asserted.
     * @io output    linkCreditReady         : Link Credit send ready.
     * 
-    * @io input     monitorCreditConsume    : Link Credit Consume for monitor, this was only useful
-    *                                         when 'paramEnableMonitor' was set to {@value true}.
+    * @io input     monitorCreditConsume    : Link Credit Consume for credit tracking and monitor.
     *                                         In general, connects to RX*FLITV.
     *                                         Otherwise, tie it to {@value zero} when unused.
-    * @io input     monitorCreditReturn     : Link Credit Return for monitor.
+    * @io input     monitorCreditReturn     : Link Credit Return for credit tracking and monitor.
     *                                         For connection {@see #monitorCreditConsume}.
+    * @io output    linkCreditEmpty         : No outstanding credit or LCRDV in flight.
     *
     * @io output    lcrdv                   : Link Credit Valid, connects to RX*LCRDV
     */
@@ -92,6 +92,8 @@ class CHILinkCreditManagerRX(val paramMaxCount          : Int       = CHI_MAX_RE
         val monitorCreditReturn     = Input(Bool())
         val monitorCreditConsume    = Input(Bool())
         val monitorCreditFull       = Output(Bool())
+
+        val linkCreditEmpty         = Output(Bool())
 
         // CHI link-layer signals
         val lcrdv                   = Output(Bool())
@@ -136,18 +138,17 @@ class CHILinkCreditManagerRX(val paramMaxCount          : Int       = CHI_MAX_RE
     io.lcrdv                := regLcrdv
 
 
-    // monitor logic
-    protected val debugRegMonitorCreditCounter  = RegInit(0.U(paramLinkCreditCounterWidth.W))
+    // credit count logic
+    protected val regCreditCount    = RegInit(0.U(paramLinkCreditCounterWidth.W))
 
-    if (paramEnableMonitor) {
-        when (logicLcrdv && !io.monitorCreditConsume && !io.monitorCreditReturn) {
-            debugRegMonitorCreditCounter := debugRegMonitorCreditCounter + 1.U
-        }.elsewhen (!logicLcrdv && (io.monitorCreditConsume || io.monitorCreditReturn)) {
-            debugRegMonitorCreditCounter := debugRegMonitorCreditCounter - 1.U
-        }
+    when (logicLcrdv && !io.monitorCreditConsume && !io.monitorCreditReturn) {
+        regCreditCount := regCreditCount + 1.U
+    }.elsewhen (!logicLcrdv && (io.monitorCreditConsume || io.monitorCreditReturn)) {
+        regCreditCount := regCreditCount - 1.U
     }
 
-    io.monitorCreditFull := debugRegMonitorCreditCounter === paramMaxCount.U
+    io.monitorCreditFull := regCreditCount === paramMaxCount.U
+    io.linkCreditEmpty   := regCreditCount === 0.U && !logicLcrdv && !regLcrdv
 
     // assertions & debugs
     /*
@@ -199,7 +200,7 @@ class CHILinkCreditManagerRX(val paramMaxCount          : Int       = CHI_MAX_RE
     *   The 'lcrdv' was not allowed to be asserted when the Link Credit received exceeded 
     *   the maximum number.
     */
-    debug.LinkCreditOverflow := paramEnableMonitor.B && (debugRegMonitorCreditCounter === paramMaxCount.U) && logicLcrdv
+    debug.LinkCreditOverflow := paramEnableMonitor.B && (regCreditCount === paramMaxCount.U) && logicLcrdv
     assert(!debug.LinkCreditOverflow,
         s"link credit overflow (with maximum ${paramMaxCount})")
 
@@ -208,7 +209,7 @@ class CHILinkCreditManagerRX(val paramMaxCount          : Int       = CHI_MAX_RE
     *   The 'monitorCreditConsume' was not allowed to be asserted when there was no 
     *   Link Credit available in the current cycle.
     */
-    debug.LinkCreditUnderflow := paramEnableMonitor.B && debugRegMonitorCreditCounter === 0.U && io.monitorCreditConsume
+    debug.LinkCreditUnderflow := paramEnableMonitor.B && regCreditCount === 0.U && io.monitorCreditConsume
     assert(!debug.LinkCreditUnderflow,
         "link credit underflow")
 

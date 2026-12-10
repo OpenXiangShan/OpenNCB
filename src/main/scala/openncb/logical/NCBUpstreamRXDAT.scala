@@ -85,6 +85,8 @@ class NCBUpstreamRXDAT(val uLinkActiveManager       : CHILinkActiveManagerRX,
         @CompanionConnection
         val linkState               = Flipped(chiselTypeOf(uLinkActiveManager.io.linkState))
 
+        val linkCreditEmpty         = Output(Bool())
+
         // upstream query from NCBTransactionQueue
         @CompanionConnection
         val queueUpstream           = Flipped(chiselTypeOf(uTransactionQueue.io.upstreamRxDat))
@@ -123,6 +125,7 @@ class NCBUpstreamRXDAT(val uLinkActiveManager       : CHILinkActiveManagerRX,
     regRXDAT.lcrdv              := uLinkCredit.io.lcrdv
 
     uLinkCredit.io.linkState    := io.linkState
+    io.linkCreditEmpty          := uLinkCredit.io.linkCreditEmpty
 
     // credit loop back. no credit limit required on RXDAT channel.
     val uLinkCreditProvideBuffer = uLinkCredit.attachLinkCreditProvideBuffer()
