@@ -228,6 +228,7 @@ class CHILinkCreditManagerRX(val paramMaxCount          : Int       = CHI_MAX_RE
         * 
         * @io output    outLinkCreditProvide    : Provide Link Credit, to manager.
         * @io input     outLinkCreditReady      : Provide Link ready, to manager.
+        * @io input     deactivate              : Clear buffered credits on link deactivation.
         */
         val io = IO(new Bundle {
             // link credit provide input
@@ -236,6 +237,7 @@ class CHILinkCreditManagerRX(val paramMaxCount          : Int       = CHI_MAX_RE
             // link credit provide output to manager
             val outLinkCreditProvide    = Output(Bool())
             val outLinkCreditReady      = Input(Bool())
+            val deactivate              = Input(Bool())
         })
 
 
@@ -251,7 +253,9 @@ class CHILinkCreditManagerRX(val paramMaxCount          : Int       = CHI_MAX_RE
         protected val logicBufferIncrease   = ( logicBufferPushReady & (!logicBufferPopReady | logicBufferEmpty))
         protected val logicBufferDecrease   = (!logicBufferPushReady &   logicBufferPopReady) && !logicBufferEmpty
 
-        when (logicBufferIncrease) {
+        when (io.deactivate) {
+            regBufferedCreditCounter    := 0.U
+        }.elsewhen (logicBufferIncrease) {
             regBufferedCreditCounter    := regBufferedCreditCounter + 1.U
         }.elsewhen (logicBufferDecrease) {
             regBufferedCreditCounter    := regBufferedCreditCounter - 1.U
@@ -286,6 +290,7 @@ class CHILinkCreditManagerRX(val paramMaxCount          : Int       = CHI_MAX_RE
         def attach(uManager: CHILinkCreditManagerRX)    = {
             uManager.io.linkCreditProvide   := io.outLinkCreditProvide
             io.outLinkCreditReady           := uManager.io.linkCreditReady
+            io.deactivate                   := uManager.io.linkState.deactivate
             this
         }
 
