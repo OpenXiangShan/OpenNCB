@@ -173,6 +173,8 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
         @CompanionConnection
         val linkState               = Flipped(chiselTypeOf(uLinkActiveManager.io.linkState))
 
+        val linkCreditEmpty         = Output(Bool())
+
         // Allocate Port to NCBTransactionFreeList
         @CompanionConnection
         val freeListAllocate        = Flipped(chiselTypeOf(uTransactionFreeList.io.allocate))
@@ -256,6 +258,7 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
     regRXREQ.lcrdv              := uLinkCredit.io.lcrdv
 
     uLinkCredit.io.linkState    := io.linkState
+    io.linkCreditEmpty          := uLinkCredit.io.linkCreditEmpty
 
     // on Transaction Queue entry free
     uLinkCredit.io.linkCreditProvide := {
