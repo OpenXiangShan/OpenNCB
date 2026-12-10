@@ -154,8 +154,8 @@ class NCBUpstreamRXDAT(val uLinkActiveManager       : CHILinkActiveManagerRX,
         UIntToOH(regRXDAT.flit.TxnID.get, paramNCB.outstandingDepth).asBools)
 
     
-    // link credit consume on flit valid
-    uLinkCredit.io.monitorCreditConsume := regRXDAT.flitv
+    // link credit consume on transaction flit valid
+    uLinkCredit.io.monitorCreditConsume := regRXDAT.flitv && !logicLCrdReturn
 
     // link credit return by DataLCrdReturn
     uLinkCredit.io.monitorCreditReturn  := logicLCrdReturn
@@ -187,7 +187,7 @@ class NCBUpstreamRXDAT(val uLinkActiveManager       : CHILinkActiveManagerRX,
     io.queueUpstream.writeData.strb := logicTxnIDToStrb
 
     // transaction queue query (for debug)
-    io.queueUpstream.query.en       := regRXDAT.flitv
+    io.queueUpstream.query.en       := regRXDAT.flitv && !logicLCrdReturn
     io.queueUpstream.query.strb     := logicTxnIDToStrb
 
 
@@ -217,7 +217,7 @@ class NCBUpstreamRXDAT(val uLinkActiveManager       : CHILinkActiveManagerRX,
     * @assertion TxnIDNonExist
     *   Received a flit with TxnID with-in outstanding depth range but did not exist.
     */
-    debug.TxnIDNonExist := regRXDAT.flitv && !io.queueUpstream.query.result.valid
+    debug.TxnIDNonExist := io.queueUpstream.query.en && !io.queueUpstream.query.result.valid
     assert(!debug.TxnIDNonExist,
         s"non-exist TxnID (no related transaction found)")
 
@@ -225,7 +225,7 @@ class NCBUpstreamRXDAT(val uLinkActiveManager       : CHILinkActiveManagerRX,
     * @assertion TxnIDOutOfRange
     *   Received a flit with TxnID out of outstanding depth range. 
     */
-    debug.TxnIDOutOfRange := regRXDAT.flitv && regRXDAT.flit.TxnID.get >= paramNCB.outstandingDepth.U
+    debug.TxnIDOutOfRange := io.queueUpstream.query.en && regRXDAT.flit.TxnID.get >= paramNCB.outstandingDepth.U
     assert(!debug.TxnIDOutOfRange,
         s"non-exist TxnID (out of outstanding depth)")
 
@@ -247,9 +247,11 @@ class NCBUpstreamRXDAT(val uLinkActiveManager       : CHILinkActiveManagerRX,
 
     /* 
     * @assertion WriteFullWithParitalBE
-    *   'BE' must be all asserted for 'Write*Full'.
+    *   'BE' must be all asserted for 'NonCopyBackWrData' belonging to 'WriteNoSnpFull'.
+    *   This does not apply to 'DataLCrdReturn' or 'WriteDataCancel'.
     */
-    debug.WriteFullWithParitalBE := regRXDAT.flitv && io.queueUpstream.query.result.WriteFull && !regRXDAT.flit.BE.get.andR
+    debug.WriteFullWithParitalBE := regRXDAT.flitv && logicTransactionData &&
+        io.queueUpstream.query.result.WriteFull && !regRXDAT.flit.BE.get.andR
     assert(!debug.WriteFullWithParitalBE,
         s"partial BE on Write*Full")
 }
