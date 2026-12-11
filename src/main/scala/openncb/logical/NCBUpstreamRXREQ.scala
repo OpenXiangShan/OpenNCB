@@ -317,6 +317,7 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
     protected val logicTransactionReadSep   = uDecoder.is(ReadNoSnpSep)
     protected val logicTransactionWrite     = uDecoder.is(WriteNoSnpPtl, WriteNoSnpFull)
     protected val logicLCrdReturn           = uDecoder.is(ReqLCrdReturn)
+    protected val logicTransactionFlit      = regRXREQ.flitv && !logicLCrdReturn
 
 
     // link credit consume on flit valid
@@ -936,6 +937,10 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
 
     // assertions & debugs
     /*
+    * Transaction assertions apply only to protocol transaction flits.
+    * ReqLCrdReturn is a CHI link flit; its unused transaction fields are not checked.
+    * Link-credit accounting checks retain their own link-state rules.
+    *
     * Port I/O: Debug 
     */
     class DebugPort extends DebugBundle {
@@ -970,7 +975,7 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
     * @assertion WriteFullWithNarrowSize
     *   The 'Size' of 'WriteNoSnpFull' was allowed to be full size (64B) only.
     */
-    debug.WriteFullWithNarrowSize := XZBarrier(regRXREQ.flitv, uDecoder.is(
+    debug.WriteFullWithNarrowSize := XZBarrier(logicTransactionFlit, uDecoder.is(
                                             WriteNoSnpFull
                                         ) && regRXREQ.flit.Size.get =/= CHIFieldSize.SIZE_64B.U)
     assert(!debug.WriteFullWithNarrowSize,
@@ -981,7 +986,7 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
     *   The 'LikelyShared' was only allowed to be 0.
     */
     if (param.enableLikelySharedCheck) {
-        debug.NonZeroLikelyShared := XZBarrier(regRXREQ.flitv, regRXREQ.flit.LikelyShared.get =/= 0.U)
+        debug.NonZeroLikelyShared := XZBarrier(logicTransactionFlit, regRXREQ.flit.LikelyShared.get =/= 0.U)
         assert(!debug.NonZeroLikelyShared,
             "[optional: enableLikelySharedCheck] non-zero LikelyShared")
     } else {
@@ -993,7 +998,7 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
     *   The 'AllowRetry' of 'PrefetchTgt' was allowed to be deasserted only.
     */
     if (param.enablePrefetchTgtAllowRetryCheck) {
-        debug.PrefetchTgtWithNonZeroAllowRetry := XZBarrier(regRXREQ.flitv, uDecoder.is(
+        debug.PrefetchTgtWithNonZeroAllowRetry := XZBarrier(logicTransactionFlit, uDecoder.is(
                                                          PrefetchTgt
                                                      ) && regRXREQ.flit.AllowRetry.get =/= 0.U)
         assert(!debug.PrefetchTgtWithNonZeroAllowRetry,
@@ -1005,11 +1010,12 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
     /*
     * @assertion ZeroFirstAllowRetry
     *   The 'AllowRetry' of first flit must be asserted.
-    *   * For NCB not supporting RetryAck, all flits received on RXREQ except
-    *     PrefetchTgt were expected to have 'AllowRetry = 1'.
+    *   * For NCB not supporting RetryAck, all protocol transaction flits received
+    *     on RXREQ except PrefetchTgt were expected to have 'AllowRetry = 1'.
+    *   * CHI link-credit-return flits are excluded.
     */
     if (param.enableFirstAllowRetryCheck) {
-        debug.ZeroFirstAllowRetry := XZBarrier(regRXREQ.flitv,
+        debug.ZeroFirstAllowRetry := XZBarrier(logicTransactionFlit,
             !uDecoder.is(PrefetchTgt) && regRXREQ.flit.AllowRetry.get =/= 1.U)
         assert(!debug.ZeroFirstAllowRetry,
             "[optional: enableFirstAllowRetryCheck] zero first AllowRetry")
@@ -1022,7 +1028,7 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
     *   The 'Order' of write transactions is only allowed to be:
     *       - No Ordering
     */
-    debug.WriteWithIllegalOrder := XZBarrier(regRXREQ.flitv, VecInit(Seq(
+    debug.WriteWithIllegalOrder := XZBarrier(logicTransactionFlit, VecInit(Seq(
         WriteNoSnpFull,
         WriteNoSnpPtl
     ).map(opcode => {
@@ -1033,7 +1039,7 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
                 false.B
             } else {
 
-                val debugWireWriteWithIllegalOrder = uDecoder.is(opcode) &&
+                val debugWireWriteWithIllegalOrder = logicTransactionFlit && uDecoder.is(opcode) &&
                     order.U === regRXREQ.flit.Order.get
 
                 assert(!debugWireWriteWithIllegalOrder,
@@ -1051,7 +1057,7 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
     *       - No Ordering
     *       - Request Accepted
     */
-    debug.ReadWithIllegalOrder := XZBarrier(regRXREQ.flitv, VecInit(Seq(
+    debug.ReadWithIllegalOrder := XZBarrier(logicTransactionFlit, VecInit(Seq(
         ReadNoSnp
     ).map(opcode => {
         VecInit(
@@ -1062,7 +1068,7 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
                 false.B
             } else {
 
-                val debugWireReadWithIllegalOrder = uDecoder.is(opcode) &&
+                val debugWireReadWithIllegalOrder = logicTransactionFlit && uDecoder.is(opcode) &&
                     order.U === regRXREQ.flit.Order.get
 
                 assert(!debugWireReadWithIllegalOrder,
@@ -1079,7 +1085,7 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
     *   The 'Order' of dataless transactions is only allowed to be:
     *       - No Ordering
     */
-    debug.DatalessWithIllegalOrder := XZBarrier(regRXREQ.flitv, VecInit(Seq(
+    debug.DatalessWithIllegalOrder := XZBarrier(logicTransactionFlit, VecInit(Seq(
         CleanShared,
         CleanSharedPersist,
         CleanInvalid,
@@ -1089,7 +1095,7 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
         VecInit(
             (EnumCHIFieldOrder.all -= CHIFieldOrder.NoOrdering).toSeq
         .map(order => {
-            val debugWireDatalessWithIllegalOrder = uDecoder.is(opcode) &&
+            val debugWireDatalessWithIllegalOrder = logicTransactionFlit && uDecoder.is(opcode) &&
                 order.U === regRXREQ.flit.Order.get
 
             assert(!debugWireDatalessWithIllegalOrder,
@@ -1105,7 +1111,7 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
     *   The 'PCrdType' is expected to be 0 when 'AllowRetry = 1'.
     */
     if (param.enablePCrdTypeCheck) {
-        debug.AllowRetryWithNonZeroPCrdType := XZBarrier(regRXREQ.flitv,
+        debug.AllowRetryWithNonZeroPCrdType := XZBarrier(logicTransactionFlit,
             regRXREQ.flit.AllowRetry.get === 1.U && regRXREQ.flit.PCrdType.get =/= 0.U)
         assert(!debug.AllowRetryWithNonZeroPCrdType,
             "[optional: enablePCrdTypeCheck] non-zero PCrdType on AllowRetry = 1")
@@ -1118,14 +1124,14 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
     *   Only the 'EWA' of 'MemAttr' is allowed to be asserted.
     *   'Device', 'Allocate' and 'Cacheable' are not legal.
     */
-    debug.IllegalMemAttr := XZBarrier(regRXREQ.flitv, VecInit(Seq(
+    debug.IllegalMemAttr := XZBarrier(logicTransactionFlit, VecInit(Seq(
         Some(CHIFieldMemAttr.Device),
         Some(CHIFieldMemAttr.Allocate),
         Some(CHIFieldMemAttr.Cacheable)
     ).map(memAttr => {
         if (memAttr.isDefined) {
             
-            val debugWireIllegalMemAttr = ValidMux(regRXREQ.flitv, memAttr.get match {
+            val debugWireIllegalMemAttr = ValidMux(logicTransactionFlit, memAttr.get match {
                 case CHIFieldMemAttr.Device => {
                     memAttr.get.is(regRXREQ) && !paramNCB.acceptMemAttrDevice.B
                 }
@@ -1152,7 +1158,7 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
     * @assertion NonZeroSnpAttr 
     *   'SnpAttr' is expected always to be 0.
     */
-    debug.NonZeroSnpAttr := XZBarrier(regRXREQ.flitv, regRXREQ.flit.SnpAttr.get =/= 0.U)
+    debug.NonZeroSnpAttr := XZBarrier(logicTransactionFlit, regRXREQ.flit.SnpAttr.get =/= 0.U)
     assert(!debug.NonZeroSnpAttr,
         "non-zero SnpAttr")
 
@@ -1160,7 +1166,7 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
     * @assertion NonZeroExcl
     *   'Excl' is expected always to be 0.
     */
-    debug.NonZeroExcl := XZBarrier(regRXREQ.flitv, regRXREQ.flit.Excl.get =/= 0.U)
+    debug.NonZeroExcl := XZBarrier(logicTransactionFlit, regRXREQ.flit.Excl.get =/= 0.U)
     assert(!debug.NonZeroExcl,
         "non-zero Excl")
 
@@ -1168,7 +1174,7 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
     * @assertion NonZeroExpCompAck
     *   'ExpCompAck' is expected always to be 0. 
     */
-    debug.NonZeroExpCompAck := XZBarrier(regRXREQ.flitv, regRXREQ.flit.ExpCompAck.get =/= 0.U)
+    debug.NonZeroExpCompAck := XZBarrier(logicTransactionFlit, regRXREQ.flit.ExpCompAck.get =/= 0.U)
     assert(!debug.NonZeroExpCompAck,
         "non-zero ExpCompAck")
 
@@ -1176,7 +1182,7 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
     * @assertion IllegalSize
     *   'Size' receiving reserved value on CHI Flit error. 
     */
-    debug.IllegalSize := XZBarrier(regRXREQ.flitv, !CHIFieldSize.Size1B .is(regRXREQ) &&
+    debug.IllegalSize := XZBarrier(logicTransactionFlit, !CHIFieldSize.Size1B .is(regRXREQ) &&
                                                       !CHIFieldSize.Size2B .is(regRXREQ) &&
                                                       !CHIFieldSize.Size4B .is(regRXREQ) &&
                                                       !CHIFieldSize.Size8B .is(regRXREQ) &&
@@ -1193,7 +1199,7 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
     if (!paramNCB.axiBurstAlwaysIncr || paramNCB.acceptMisalignedAroundDevice)
         debug.MisalignedAroundDevice := false.B
     else {
-        debug.MisalignedAroundDevice := XZBarrier(regRXREQ.flitv, {
+        debug.MisalignedAroundDevice := XZBarrier(logicTransactionFlit, {
             CHIFieldMemAttr.Device.is(regRXREQ) && MuxCase(false.B, Seq(
                 CHIFieldSize.Size1B .is(regRXREQ)   -> false.B,
                 CHIFieldSize.Size2B .is(regRXREQ)   -> regRXREQ.flit.Addr.get(0, 0).orR,
