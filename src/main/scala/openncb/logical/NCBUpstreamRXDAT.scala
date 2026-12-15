@@ -199,6 +199,7 @@ class NCBUpstreamRXDAT(val uLinkActiveManager       : CHILinkActiveManagerRX,
         val WriteCancelOnNonPtl         = Output(Bool())
         val WriteCancelNotSupported     = Output(Bool())
         val WriteFullWithParitalBE      = Output(Bool())
+        val LCrdReturnWithNonZeroTxnID  = Output(Bool())
 
         // submodule
         val linkCredit                  = chiselTypeOf(uLinkCredit.debug)
@@ -212,6 +213,15 @@ class NCBUpstreamRXDAT(val uLinkActiveManager       : CHILinkActiveManagerRX,
     debug.linkCredit        <> uLinkCredit.debug
     debug.linkCreditProvide <> uLinkCreditProvideBuffer.debug
     debug.decoder           <> uDecoder.debug
+
+    /*
+    * @assertion LCrdReturnWithNonZeroTxnID
+    *   The 'TxnID' of 'DataLCrdReturn' must be zero. Fields declared unused by CHI
+    *   are not checked by this link-flit assertion.
+    */
+    debug.LCrdReturnWithNonZeroTxnID := logicLCrdReturn && regRXDAT.flit.TxnID.get =/= 0.U
+    assert(!debug.LCrdReturnWithNonZeroTxnID,
+        "DataLCrdReturn with non-zero TxnID")
 
     /*
     * @assertion TxnIDNonExist
