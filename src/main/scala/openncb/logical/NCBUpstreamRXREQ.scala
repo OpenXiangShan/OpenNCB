@@ -959,6 +959,7 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
         val NonZeroExpCompAck                   = Output(Bool())
         val IllegalSize                         = Output(Bool())
         val MisalignedAroundDevice              = Output(Bool())
+        val LCrdReturnWithNonZeroTxnID          = Output(Bool())
 
         // submodule
         val linkCredit                          = chiselTypeOf(uLinkCredit.debug)
@@ -970,6 +971,15 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
 
     debug.linkCredit        <> uLinkCredit.debug
     debug.decoder           <> uDecoder.debug
+
+    /*
+    * @assertion LCrdReturnWithNonZeroTxnID
+    *   The 'TxnID' of 'ReqLCrdReturn' must be zero. Fields declared unused by CHI
+    *   are not checked by this link-flit assertion.
+    */
+    debug.LCrdReturnWithNonZeroTxnID := logicLCrdReturn && regRXREQ.flit.TxnID.get =/= 0.U
+    assert(!debug.LCrdReturnWithNonZeroTxnID,
+        "ReqLCrdReturn with non-zero TxnID")
 
     /* 
     * @assertion WriteFullWithNarrowSize
