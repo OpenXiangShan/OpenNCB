@@ -146,10 +146,12 @@ class CHILinkCreditManagerTX(val paramMaxCount      : Int   = CHI_MAX_REASONABLE
 
     /*
     * @assertion LinkCreditUnderflow
-    *   The 'linkCreditConsume' was not allowed to be asserted when there was no 
-    *   Link Credit available in the current cycle.
+    *   The 'linkCreditConsume' or 'linkCreditReturn' was not allowed to be asserted
+    *   when there was no Link Credit available in the current cycle. An incoming
+    *   Link Credit may supply a simultaneous return.
     */
-    debug.LinkCreditUnderflow := regLinkCreditCounter === 0.U && io.linkCreditConsume
+    debug.LinkCreditUnderflow := regLinkCreditCounter === 0.U &&
+        (io.linkCreditConsume || (io.linkCreditReturn && !regLcrdv))
     assert(!debug.LinkCreditUnderflow,
         "link credit underflow")
 }
