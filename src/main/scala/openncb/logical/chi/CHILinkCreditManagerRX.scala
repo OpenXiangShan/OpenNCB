@@ -206,10 +206,12 @@ class CHILinkCreditManagerRX(val paramMaxCount          : Int       = CHI_MAX_RE
 
     /*
     * @assertion LinkCreditUnderflow
-    *   The 'monitorCreditConsume' was not allowed to be asserted when there was no 
-    *   Link Credit available in the current cycle.
+    *   The 'monitorCreditConsume' or 'monitorCreditReturn' was not allowed to be asserted
+    *   when there was no Link Credit available in the current cycle.
     */
-    debug.LinkCreditUnderflow := paramEnableMonitor.B && regCreditCount === 0.U && io.monitorCreditConsume
+    debug.LinkCreditUnderflow := paramEnableMonitor.B &&
+        regCreditCount === 0.U &&
+        (io.monitorCreditConsume || io.monitorCreditReturn)
     assert(!debug.LinkCreditUnderflow,
         "link credit underflow")
 
