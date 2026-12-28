@@ -424,7 +424,7 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
 
 
     // address order allocation
-    def funcGetOrderMask(size: UInt): UInt = {
+    def funcGetTransferOffsetMask(size: UInt): UInt = {
         MuxLookup(size, 0.U)(Seq(
             CHIFieldSize.Size1B .U  -> "b111111".U(6.W),
             CHIFieldSize.Size2B .U  -> "b111110".U(6.W),
@@ -436,6 +436,25 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
         ))
     }
 
+    def funcGetOrderGranules(addr: UInt, size: UInt): UInt = {
+        val byteCoverage = MuxLookup(size, 0.U(64.W))(Seq(
+            CHIFieldSize.Size1B .U  -> "h01".U(64.W),
+            CHIFieldSize.Size2B .U  -> "h03".U(64.W),
+            CHIFieldSize.Size4B .U  -> "h0f".U(64.W),
+            CHIFieldSize.Size8B .U  -> "hff".U(64.W),
+            CHIFieldSize.Size16B.U  -> "hffff".U(64.W),
+            CHIFieldSize.Size32B.U  -> "hffffffff".U(64.W),
+            CHIFieldSize.Size64B.U  -> ~0.U(64.W)
+        ))
+        val alignedOffset = addr(5, 0) & funcGetTransferOffsetMask(size)
+        val shiftedCoverage = (byteCoverage << alignedOffset)(63, 0)
+        val granularity = paramNCB.axiMasterOrderGranularity
+
+        VecInit((0 until 64 / granularity).map(index => {
+            shiftedCoverage((index + 1) * granularity - 1, index * granularity).orR
+        })).asUInt
+    }
+
     paramNCB.axiMasterOrder match {
 
         case EnumAXIMasterOrder.Request => {
@@ -443,10 +462,11 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
         }
 
         case EnumAXIMasterOrder.Address => {
-            io.addressOrderAllocate.en      := logicTransactionWrite || logicTransactionRead
-            io.addressOrderAllocate.strb    := io.freeListAllocate.strb
-            io.addressOrderAllocate.addr    := regRXREQ.flit.Addr.get
-            io.addressOrderAllocate.mask    := funcGetOrderMask(regRXREQ.flit.Size.get)
+            io.addressOrderAllocate.en       := logicTransactionWrite || logicTransactionRead
+            io.addressOrderAllocate.strb     := io.freeListAllocate.strb
+            io.addressOrderAllocate.lineAddr := regRXREQ.flit.Addr.get.head(paramCHI.reqAddrWidth - 6)
+            io.addressOrderAllocate.granules := funcGetOrderGranules(
+                regRXREQ.flit.Addr.get, regRXREQ.flit.Size.get)
         }
 
         case EnumAXIMasterOrder.Write => {
@@ -454,10 +474,11 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
         }
 
         case EnumAXIMasterOrder.WriteAddress => {
-            io.addressOrderAllocate.en      := logicTransactionWrite
-            io.addressOrderAllocate.strb    := io.freeListAllocate.strb
-            io.addressOrderAllocate.addr    := regRXREQ.flit.Addr.get
-            io.addressOrderAllocate.mask    := funcGetOrderMask(regRXREQ.flit.Size.get)
+            io.addressOrderAllocate.en       := logicTransactionWrite
+            io.addressOrderAllocate.strb     := io.freeListAllocate.strb
+            io.addressOrderAllocate.lineAddr := regRXREQ.flit.Addr.get.head(paramCHI.reqAddrWidth - 6)
+            io.addressOrderAllocate.granules := funcGetOrderGranules(
+                regRXREQ.flit.Addr.get, regRXREQ.flit.Size.get)
         }
 
         case EnumAXIMasterOrder.None => {
@@ -598,37 +619,46 @@ class NCBUpstreamRXREQ(val uLinkActiveManager       : CHILinkActiveManagerRX,
     io.queueAllocate.bits.op.axi.ReadData       .valid  := logicTransactionRead
 
     // order maintainence fields
-    io.addressOrderQuery.addr   := regRXREQ.flit.Addr.get
-    io.addressOrderQuery.mask   := funcGetOrderMask(regRXREQ.flit.Size.get)
+    io.addressOrderQuery.lineAddr := regRXREQ.flit.Addr.get.head(paramCHI.reqAddrWidth - 6)
+    io.addressOrderQuery.granules := funcGetOrderGranules(
+        regRXREQ.flit.Addr.get, regRXREQ.flit.Size.get)
 
-    paramNCB.axiMasterOrder match {
+    if (paramNCB.useAddressOrderVector) {
+        io.queueAllocate.bits.order.valid   := false.B
+        io.queueAllocate.bits.order.index   := DontCare
+        io.queueAllocate.bits.order.pending := io.addressOrderQuery.resultMask
+    } else {
+        io.queueAllocate.bits.order.pending := 0.U
 
-        case EnumAXIMasterOrder.Request => {
-            io.queueAllocate.bits.order.valid   := io.requestOrderQuery.resultValid
-            io.queueAllocate.bits.order.index   := io.requestOrderQuery.resultIndex
+        paramNCB.axiMasterOrder match {
+
+            case EnumAXIMasterOrder.Request => {
+                io.queueAllocate.bits.order.valid   := io.requestOrderQuery.resultValid
+                io.queueAllocate.bits.order.index   := io.requestOrderQuery.resultIndex
+            }
+
+            case EnumAXIMasterOrder.Address => {
+                io.queueAllocate.bits.order.valid   := io.addressOrderQuery.resultValid
+                io.queueAllocate.bits.order.index   := io.addressOrderQuery.resultIndex
+            }
+
+            case EnumAXIMasterOrder.Write => {
+                io.queueAllocate.bits.order.valid   := io.requestOrderQuery.resultValid
+                io.queueAllocate.bits.order.index   := io.requestOrderQuery.resultIndex
+            }
+
+            case EnumAXIMasterOrder.WriteAddress => {
+                io.queueAllocate.bits.order.valid   := io.addressOrderQuery.resultValid
+                io.queueAllocate.bits.order.index   := io.addressOrderQuery.resultIndex
+            }
+
+            case EnumAXIMasterOrder.None => {
+                io.queueAllocate.bits.order.valid   := false.B
+                io.queueAllocate.bits.order.index   := DontCare
+            }
+
+            case _ => unknownAXIMasterOrder
         }
-
-        case EnumAXIMasterOrder.Address => {
-            io.queueAllocate.bits.order.valid   := io.addressOrderQuery.resultValid
-            io.queueAllocate.bits.order.index   := io.addressOrderQuery.resultIndex
-        }
-
-        case EnumAXIMasterOrder.Write => {
-            io.queueAllocate.bits.order.valid   := io.requestOrderQuery.resultValid
-            io.queueAllocate.bits.order.index   := io.requestOrderQuery.resultIndex
-        }
-
-        case EnumAXIMasterOrder.WriteAddress => {
-            io.queueAllocate.bits.order.valid   := io.addressOrderQuery.resultValid
-            io.queueAllocate.bits.order.index   := io.addressOrderQuery.resultIndex
-        }
-
-        case EnumAXIMasterOrder.None => {
-            io.queueAllocate.bits.order.valid   := false.B
-            io.queueAllocate.bits.order.index   := DontCare
-        }
-
-        case _ => unknownAXIMasterOrder
     }
 
     //
