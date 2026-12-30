@@ -104,6 +104,20 @@ case class NCBParameters (
     axiMasterOrder              : EnumAXIMasterOrder    = EnumAXIMasterOrder.None,
 
     /*
+    * axiMasterOrderGranularity: Configure the address comparison granularity in bytes
+    *                            for Address and WriteAddress ordering.
+    *
+    * * Supported values are 1, 2, 4, 8, 16, 32, and 64.
+    * * Requests sharing an ordering granule are ordered even when their exact byte
+    *   ranges are disjoint. Requests spanning multiple granules cover all of them.
+    * * At 64 bytes, one ordering head is maintained per cache line. Smaller values
+    *   track all matching predecessors with a dependency vector.
+    *
+    * * By default, {@code axiMasterOrderGranularity} is set to {@value 64}.
+    */
+    axiMasterOrderGranularity   : Int                   = 64,
+
+    /*
     * writeCancelable: Configure whether the CHI write transactions could be cancelled.
     * 
     * * By default, {@code writeCancelable} is set to {@value true}.
@@ -454,6 +468,10 @@ case class NCBParameters (
         s"The 'outstandingDepth' must be in the range [1, 64]: " +
         s"outstandingDepth = ${outstandingDepth}")
 
+    require(Seq(1, 2, 4, 8, 16, 32, 64).contains(axiMasterOrderGranularity),
+        s"The 'axiMasterOrderGranularity' must be a power of two in the range [1, 64]: " +
+        s"axiMasterOrderGranularity = ${axiMasterOrderGranularity}")
+
     if (acceptOrderEndpoint)
         require(readReceiptAfterAcception,
             s"The 'readReceiptAfterAcception' was only allowed to be true when 'acceptOrderEndpoint' was true: " +
@@ -466,6 +484,12 @@ case class NCBParameters (
 
     //
     def outstandingIndexWidth: Int  = log2Up(outstandingDepth)
+
+    def useAddressOrderVector: Boolean = {
+        (axiMasterOrder == EnumAXIMasterOrder.Address ||
+         axiMasterOrder == EnumAXIMasterOrder.WriteAddress) &&
+        axiMasterOrderGranularity < 64
+    }
 }
 
 

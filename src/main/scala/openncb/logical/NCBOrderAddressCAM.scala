@@ -6,7 +6,6 @@ import org.chipsalliance.cde.config.Parameters
 import org.chipsalliance.cde.config.Field
 import cc.xiangshan.openncb.WithNCBParameters
 import cc.xiangshan.openncb.chi.WithCHIParameters
-import cc.xiangshan.openncb.chi.field.CHIFieldSize
 import cc.xiangshan.openncb.debug.DebugBundle
 import cc.xiangshan.openncb.debug.DebugSignal
 import cc.xiangshan.openncb.debug.DebugElement
@@ -35,25 +34,25 @@ class NCBOrderAddressCAM(implicit val p: Parameters)
         .getOrElse(new NCBOrderAddressCAM.PublicParameters)
 
     // local parameters
-    val paramMaskWidth      = log2Up(CHIFieldSize.Size64B.sizeInBytes)
-
-    def paramCAMCapacity    = paramNCB.outstandingDepth
+    val paramLineOffsetWidth  = 6
+    val paramLineAddrWidth    = paramCHI.reqAddrWidth - paramLineOffsetWidth
+    def paramGranuleCount     = 64 / paramNCB.axiMasterOrderGranularity
+    def paramCAMCapacity      = paramNCB.outstandingDepth
 
 
     /*
     * Port I/O: Allocate 
     * 
-    * @io input     en      : Allocation Enable.
-    * @io input     strb    : Allocation Strobe, one-hot addressing.
-    * @io input     mask    : Allocation Address Mask, masking lower bits of maximum
-    *                         address alignment width for overlapped comparsion.
-    * @io input     addr    : Address Value, content-addressing.
+    * @io input     en       : Allocation Enable.
+    * @io input     strb     : Allocation Strobe, one-hot addressing.
+    * @io input     lineAddr : 64-byte cache-line address.
+    * @io input     granules : Ordering granules covered by the transaction.
     */
     class AllocatePort extends Bundle {
         val en          = Input(Bool())
         val strb        = Input(Vec(paramCAMCapacity, Bool()))
-        val mask        = Input(UInt(paramMaskWidth.W))
-        val addr        = Input(UInt(paramCHI.reqAddrWidth.W))
+        val lineAddr    = Input(UInt(paramLineAddrWidth.W))
+        val granules    = Input(UInt(paramGranuleCount.W))
     }
 
     /*
@@ -68,17 +67,18 @@ class NCBOrderAddressCAM(implicit val p: Parameters)
     /*
     * Port I/O: Query 
     * 
-    * @io input     mask        : Query Address Mask, masking lower bits of maximum
-    *                             address alignment width for overlapped comparsion.
-    * @io input     addr        : Query Address, content-addressing.
+    * @io input     lineAddr    : 64-byte cache-line address.
+    * @io input     granules    : Ordering granules covered by the transaction.
     * @io output    resultValid : Query Result Valid.
-    * @io output    resultIndex : Query Result Index.
+    * @io output    resultIndex : Query Result Index for single-head ordering.
+    * @io output    resultMask  : All matching transaction indices.
     */
     class QueryPort extends Bundle {
-        val mask        = Input(UInt(paramMaskWidth.W))
-        val addr        = Input(UInt(paramCHI.reqAddrWidth.W))
+        val lineAddr    = Input(UInt(paramLineAddrWidth.W))
+        val granules    = Input(UInt(paramGranuleCount.W))
         val resultValid = Output(Bool())
         val resultIndex = Output(UInt(paramNCB.outstandingIndexWidth.W))
+        val resultMask  = Output(UInt(paramCAMCapacity.W))
     }
 
 
@@ -100,48 +100,43 @@ class NCBOrderAddressCAM(implicit val p: Parameters)
     // CAM Registers
     class CAMEntry extends Bundle {
         val valid       = Bool()
-        val mask        = UInt(paramMaskWidth.W)
-        val addr        = UInt(paramCHI.reqAddrWidth.W)
+        val lineAddr    = UInt(paramLineAddrWidth.W)
+        val granules    = UInt(paramGranuleCount.W)
     }
 
     protected val regCAM  = RegInit(init = VecInit(Seq.fill(paramCAMCapacity){
         val resetValue  = Wire(new CAMEntry)
         resetValue.valid    := false.B
-        resetValue.mask     := DontCare
-        resetValue.addr     := DontCare
+        resetValue.lineAddr := DontCare
+        resetValue.granules := DontCare
         resetValue
     }))
 
-    
-
 
     // CAM comparators
-    def funcCompare(a: UInt, b: UInt, mask: UInt) = {
+    def funcCompare(aAddr: UInt, aGranules: UInt, bAddr: UInt, bGranules: UInt) = {
+        (aAddr === bAddr) && (aGranules & bGranules).orR
+    }
 
-        require(a.isWidthKnown && b.isWidthKnown && mask.isWidthKnown)
-        require(a.getWidth == b.getWidth)
-
-        val wireUpperA  = a.head(a.getWidth - mask.getWidth)
-        val wireUpperB  = b.head(b.getWidth - mask.getWidth)
-
-        val logicLowerA = a(mask.getWidth - 1, 0) & mask
-        val logicLowerB = b(mask.getWidth - 1, 0) & mask
-
-        (wireUpperA === wireUpperB) && (logicLowerA === logicLowerB)
+    def funcCovered(aAddr: UInt, aGranules: UInt, bAddr: UInt, bGranules: UInt) = {
+        (aAddr === bAddr) && ((aGranules & ~bGranules) === 0.U)
     }
 
 
     // CAM update logic
     regCAM.zipWithIndex.foreach({ case (entry, i) => {
 
-        // CAM entry allocate and update
+        // Replace an older entry only when the new transaction covers its complete
+        // footprint. Otherwise, retain it so later queries cannot lose its ordering.
         when (io.allocate.en) {
             when (io.allocate.strb(i)) {
-                entry.valid := true.B
-                entry.mask  := io.allocate.mask
-                entry.addr  := io.allocate.addr
+                entry.valid    := true.B
+                entry.lineAddr := io.allocate.lineAddr
+                entry.granules := io.allocate.granules
 
-            }.elsewhen (funcCompare(entry.addr, io.allocate.addr, entry.mask & io.allocate.mask)) {
+            }.elsewhen (entry.valid && funcCovered(
+                entry.lineAddr, entry.granules,
+                io.allocate.lineAddr, io.allocate.granules)) {
                 entry.valid := false.B
             }
         }
@@ -155,14 +150,20 @@ class NCBOrderAddressCAM(implicit val p: Parameters)
 
     // CAM query logic
     val logicCAMHit = regCAM.map(entry => {
-        ValidMux(entry.valid, 
-            funcCompare(entry.addr, io.query.addr, entry.mask & io.query.mask))
+        ValidMux(entry.valid, funcCompare(
+            entry.lineAddr, entry.granules,
+            io.query.lineAddr, io.query.granules))
     })
 
-    io.query.resultValid    := VecInit(logicCAMHit).asUInt.orR
-    io.query.resultIndex    := ParallelMux(logicCAMHit.zipWithIndex.map({ case(entry, i) => {
-        (entry, i.U(paramNCB.outstandingIndexWidth.W))
-    }}))
+    io.query.resultValid := VecInit(logicCAMHit).asUInt.orR
+    io.query.resultMask  := VecInit(logicCAMHit).asUInt
+    if (paramNCB.useAddressOrderVector) {
+        io.query.resultIndex := 0.U
+    } else {
+        io.query.resultIndex := ParallelMux(logicCAMHit.zipWithIndex.map({ case(entry, i) => {
+            (entry, i.U(paramNCB.outstandingIndexWidth.W))
+        }}))
+    }
 
 
     // assertions & debugs
@@ -204,14 +205,21 @@ class NCBOrderAddressCAM(implicit val p: Parameters)
 
     /*
     * @assertion QueryResultMultipleHit
-    *   On query, no more than one entry was allowed to be hit.
+    *   Single-head ordering must have at most one matching entry. Multiple hits are
+    *   expected and consumed as a dependency vector by sub-line ordering.
     */
-    private val debugWireQueryHit = regCAM.map(entry => {
-        XZBarrier(entry.valid, funcCompare(entry.addr, io.query.addr, entry.mask & io.query.mask))
-    })
-    debug.QueryResultMultipleHit := PopCount(debugWireQueryHit) > 1.U
-    assert(!debug.QueryResultMultipleHit,
-        "multiple query result hit")
+    if (paramNCB.useAddressOrderVector) {
+        debug.QueryResultMultipleHit := false.B
+    } else {
+        val debugWireQueryHit = regCAM.map(entry => {
+            XZBarrier(entry.valid, funcCompare(
+                entry.lineAddr, entry.granules,
+                io.query.lineAddr, io.query.granules))
+        })
+        debug.QueryResultMultipleHit := PopCount(debugWireQueryHit) > 1.U
+        assert(!debug.QueryResultMultipleHit,
+            "multiple query result hit")
+    }
 
     /*
     * @assertion DoubleAllocation

@@ -204,6 +204,7 @@ class NCBTransactionQueue(implicit val p: Parameters)
     class TransactionOrder extends Bundle {
         val valid           = Bool()
         val index           = UInt(paramQueueAddressWidth.W)
+        val pending         = UInt(paramQueueCapacity.W)
     }
     /**/
 
@@ -645,9 +646,10 @@ class NCBTransactionQueue(implicit val p: Parameters)
             val bits        = Output(new QueueEntry)
         })
 
-        resetValue.valid    := false.B
-        resetValue.bits     := DontCare
-        resetValue.bits.op  := 0.U.asTypeOf(chiselTypeOf(resetValue.bits.op))
+        resetValue.valid        := false.B
+        resetValue.bits         := DontCare
+        resetValue.bits.op      := 0.U.asTypeOf(chiselTypeOf(resetValue.bits.op))
+        resetValue.bits.order   := 0.U.asTypeOf(chiselTypeOf(resetValue.bits.order))
 
         resetValue
     }))
@@ -656,6 +658,7 @@ class NCBTransactionQueue(implicit val p: Parameters)
     protected val logicEntryFree    = regQueue.map({ entry => {
         entry.valid & !entry.bits.op.chi.valid & !entry.bits.op.axi.valid
     }})
+    protected val logicEntryFreeMask = VecInit(logicEntryFree).asUInt
 
     io.free.strb    := logicEntryFree
     
@@ -666,39 +669,61 @@ class NCBTransactionQueue(implicit val p: Parameters)
         }
     }})
 
-    regQueue.zipWithIndex.foreach({ case (entry, i) => {
-        // free order relation
-        val logicOrderHit = VecInit(logicEntryFree.zipWithIndex.map({ case (free, j) => {
-            if (i == j) false.B else free && entry.bits.order.index === j.U
-        }})).asUInt.orR
-
-        when(logicOrderHit) {
-            entry.bits.order.valid  := false.B
-        }
-    }})
-
-    // entry allocate logic
-    val logicAllocateOrderOrdinal   = VecInit((0 until paramQueueCapacity).map(i => {
-        io.allocate.bits.order.index === i.U
-    }))
-
-    regQueue.zipWithIndex.foreach({ case (entry, i) => {
-
-        when (io.allocate.en & io.allocate.strb(i)) {
-
-            val logicOrderHit   = VecInit(logicEntryFree.zipWithIndex.map({ case (free, j) => {
-                if (i == j) false.B else free && logicAllocateOrderOrdinal(j)
+    if (paramNCB.useAddressOrderVector) {
+        regQueue.foreach(entry => {
+            entry.bits.order.pending := entry.bits.order.pending & ~logicEntryFreeMask
+        })
+    } else {
+        regQueue.zipWithIndex.foreach({ case (entry, i) => {
+            // free order relation
+            val logicOrderHit = VecInit(logicEntryFree.zipWithIndex.map({ case (free, j) => {
+                if (i == j) false.B else free && entry.bits.order.index === j.U
             }})).asUInt.orR
 
-            entry.valid := true.B
-            
-            entry.bits.op           := io.allocate.bits.op
-            entry.bits.info         := io.allocate.bits.info
-            entry.bits.operand      := io.allocate.bits.operand
-            entry.bits.order.index  := io.allocate.bits.order.index
-            entry.bits.order.valid  := ValidMux(!logicOrderHit, io.allocate.bits.order.valid)
-        }
-    }})
+            when(logicOrderHit) {
+                entry.bits.order.valid  := false.B
+            }
+        }})
+    }
+
+    // entry allocate logic
+    if (paramNCB.useAddressOrderVector) {
+        regQueue.zipWithIndex.foreach({ case (entry, i) => {
+            when (io.allocate.en & io.allocate.strb(i)) {
+                entry.valid := true.B
+
+                entry.bits.op           := io.allocate.bits.op
+                entry.bits.info         := io.allocate.bits.info
+                entry.bits.operand      := io.allocate.bits.operand
+                entry.bits.order.valid  := false.B
+                entry.bits.order.index  := DontCare
+                entry.bits.order.pending := io.allocate.bits.order.pending & ~logicEntryFreeMask
+            }
+        }})
+    } else {
+        val logicAllocateOrderOrdinal = VecInit((0 until paramQueueCapacity).map(i => {
+            io.allocate.bits.order.index === i.U
+        }))
+
+        regQueue.zipWithIndex.foreach({ case (entry, i) => {
+
+            when (io.allocate.en & io.allocate.strb(i)) {
+
+                val logicOrderHit = VecInit(logicEntryFree.zipWithIndex.map({ case (free, j) => {
+                    if (i == j) false.B else free && logicAllocateOrderOrdinal(j)
+                }})).asUInt.orR
+
+                entry.valid := true.B
+
+                entry.bits.op           := io.allocate.bits.op
+                entry.bits.info         := io.allocate.bits.info
+                entry.bits.operand      := io.allocate.bits.operand
+                entry.bits.order.index  := io.allocate.bits.order.index
+                entry.bits.order.valid  := ValidMux(!logicOrderHit, io.allocate.bits.order.valid)
+                entry.bits.order.pending := 0.U
+            }
+        }})
+    }
 
     // barrier logic: CHI.Op.Comp.CHICancelOrAXIBresp
     regQueue.zipWithIndex.foreach({ case (entry, i) => {
@@ -741,6 +766,13 @@ class NCBTransactionQueue(implicit val p: Parameters)
         }
     }})
 
+    def logicOrderBlocked(order: TransactionOrder): Bool = {
+        if (paramNCB.useAddressOrderVector)
+            order.pending.orR
+        else
+            order.valid
+    }
+
     // TXRSP op valid output logic
     io.upstreamTxRsp.opValid.valid.zipWithIndex.map({ case (valid, i) => {
         (valid, i, regQueue(i).bits.op, regQueue(i).bits.order)
@@ -750,7 +782,7 @@ class NCBTransactionQueue(implicit val p: Parameters)
             entry.chi.DBIDResp      .ready,
             entry.chi.CompDBIDResp  .ready,
             entry.chi.ReadReceipt   .ready
-        )).asUInt.orR & !order.valid
+        )).asUInt.orR & !logicOrderBlocked(order)
     }})
 
     // TXDAT op valid output logic
@@ -759,7 +791,7 @@ class NCBTransactionQueue(implicit val p: Parameters)
     }}).foreach({ case (valid, i, entry, order) => {
         valid := VecInit(Seq(
             entry.chi.CompData      .ready
-        )).asUInt.orR & !order.valid
+        )).asUInt.orR & !logicOrderBlocked(order)
     }})
 
     io.upstreamTxDat.opValid.bits.Critical.zipWithIndex.map({ case (critical, i) => {
@@ -772,14 +804,14 @@ class NCBTransactionQueue(implicit val p: Parameters)
     io.downstreamAw.opValid.valid.zipWithIndex.map({ case (valid, i) => {
         (valid, regQueue(i).bits.op, regQueue(i).bits.order)
     }}).foreach({ case (valid, entry, order) => {
-        valid := entry.axi.WriteAddress.ready & !order.valid
+        valid := entry.axi.WriteAddress.ready & !logicOrderBlocked(order)
     }})
 
     // AXI AR op valid output logic
     io.downstreamAr.opValid.valid.zipWithIndex.map({ case (valid, i) => {
         (valid, regQueue(i).bits.op, regQueue(i).bits.order)
     }}).foreach({ case (valid, entry, order) => {
-        valid := entry.axi.ReadAddress.ready & !order.valid
+        valid := entry.axi.ReadAddress.ready & !logicOrderBlocked(order)
     }})
 
     // TXRSP op read logic
